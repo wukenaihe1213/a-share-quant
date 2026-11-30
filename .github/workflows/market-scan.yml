@@ -18,11 +18,13 @@ on:
         required: true
         default: "1.2"
         type: string
-  # Primary: 14:00 China time. Backup: 14:05 if today's successful result is not published.
-  # GitHub schedule events are best-effort; the backup and publication guard make the scan idempotent.
+  # China time: 13:40 primary, 13:50 backup, 14:00 final retry (UTC).
+  # Start earlier to allow the 15-20 minute scan to publish before the 14:30 ranking.
+  # All scheduled runs share an idempotency guard; only the first successful afternoon scan does work.
   schedule:
+    - cron: "40 5 * * 1-5"
+    - cron: "50 5 * * 1-5"
     - cron: "0 6 * * 1-5"
-    - cron: "5 6 * * 1-5"
 
 permissions:
   contents: write
@@ -90,7 +92,7 @@ jobs:
           today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
           status = manifest.get("scan_status")
           # An early manual smoke run must not suppress the scheduled afternoon scan.
-          if collected_date == today and collected_clock >= "13:55" and status == "ok":
+          if collected_date == today and collected_clock >= "13:35" and status == "ok":
               print(
                   f"Today's successful afternoon scan is already published "
                   f"(run_id={manifest.get('run_id')}, collected_at={collected_at}); skipping duplicate."
@@ -99,7 +101,7 @@ jobs:
                   output.write("skip_scan=true\n")
           else:
               print(
-                  f"No successful scan for {today} found "
+                  f"No successful afternoon scan for {today} found "
                   f"(latest_date={collected_date or 'unknown'}, latest_time={collected_clock or 'unknown'}, "
                   f"status={status}); executing scan."
               )
