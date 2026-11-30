@@ -18,13 +18,10 @@ on:
         required: true
         default: "1.2"
         type: string
-  # China time: 13:40 primary, 13:50 backup, 14:00 final retry (UTC).
-  # Start earlier to allow the 15-20 minute scan to publish before the 14:30 ranking.
-  # All scheduled runs share an idempotency guard; only the first successful afternoon scan does work.
+  # TEMPORARY ONE-OFF VALIDATION: 14:50 China time (06:50 UTC), 2026-11-30.
+  # Restore the production schedule immediately after verifying a schedule event.
   schedule:
-    - cron: "40 5 * * 1-5"
-    - cron: "50 5 * * 1-5"
-    - cron: "0 6 * * 1-5"
+    - cron: "50 6 30 11 *"
 
 permissions:
   contents: write
