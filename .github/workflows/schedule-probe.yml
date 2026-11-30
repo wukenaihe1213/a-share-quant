@@ -1,0 +1,19 @@
+name: Temporary schedule trigger probe
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm scheduled trigger
+        run: |
+          echo "event=${GITHUB_EVENT_NAME}"
+          echo "scheduled_at_utc=$(date -u --iso-8601=seconds)"
+          echo "scheduled_at_china=$(TZ=Asia/Shanghai date --iso-8601=seconds)"
