@@ -6,6 +6,18 @@ from typing import Any
 import pandas as pd
 
 
+# Raw strategy scores have different theoretical maxima. Keep raw scores for
+# compatibility/audit, but compare strategies only after normalizing to 0-100.
+STRATEGY_SCORE_MAX = {
+    "trend_pullback": 115,
+    "bottom_reversal": 120,
+    "breakout_start": 100,
+    "momentum_continuation": 100,
+    "next_day_momentum": 100,
+    "oversold_bounce": 110,
+}
+
+
 def calculate_position_plan(
     current_price: float,
     account_capital_cny: float = 10_000.0,
@@ -440,7 +452,10 @@ def calculate_indicators(
     volume_shrinking = (
         volume_shrink_ratio is not None and volume_shrink_ratio <= 0.90
     )
+    # 50m is the broad observation floor; 100m is the preferred liquidity
+    # standard for B-tier candidates. C-tier exceptions remain visible as watch-only.
     liquidity_ok = average_amount_20d >= average_amount_floor
+    liquidity_preferred = average_amount_20d >= max(100_000_000, average_amount_floor)
     no_chase = current_change_pct is None or current_change_pct <= 4.0
     not_crashing = current_change_pct is None or current_change_pct >= -5.0
     daily_risk_ok = no_chase and not_crashing
@@ -530,6 +545,7 @@ def calculate_indicators(
         and pullback_ok
         and trend_structure_signals >= 2
         and atr_suitable
+        and liquidity_preferred
         and affordable
         and trend_score >= 60
     )
@@ -663,6 +679,7 @@ def calculate_indicators(
         and bottom_repair
         and not severe_decline
         and atr_suitable
+        and liquidity_preferred
         and affordable
         and bottom_score >= 70
     )
@@ -731,7 +748,7 @@ def calculate_indicators(
         breakout_confirmed
         and daily_change is not None and 0.5 <= daily_change <= 5.5
         and current_volume_ratio is not None and 1.2 <= current_volume_ratio <= 3.5
-        and liquidity_ok and affordable and breakout_score >= 65
+        and liquidity_preferred and affordable and breakout_score >= 65
     )
     breakout_c = bool(
         breakout_near
@@ -784,7 +801,7 @@ def calculate_indicators(
         return_5d >= 2 and return_10d >= 4
         and daily_change is not None and 0.5 <= daily_change <= 5.5
         and current_volume_ratio is not None and 1.1 <= current_volume_ratio <= 3.5
-        and current_price >= ma10 and liquidity_ok and affordable
+        and current_price >= ma10 and liquidity_preferred and affordable
         and momentum_score >= 65
     )
     momentum_c = bool(
@@ -843,7 +860,7 @@ def calculate_indicators(
         and current_volume_ratio is not None and 1.3 <= current_volume_ratio <= 3.5
         and return_3d > 0 and return_5d > 0
         and current_price >= ma5 * 0.99 and current_price <= ma5 * 1.06
-        and liquidity_ok and affordable and next_day_score >= 65
+        and liquidity_preferred and affordable and next_day_score >= 65
     )
     next_day_c = bool(
         daily_change is not None and 0.5 <= daily_change <= 6.0
@@ -897,7 +914,7 @@ def calculate_indicators(
         and rebound_from_5d_low is not None and rebound_from_5d_low >= 2
         and daily_change is not None and 0.5 <= daily_change <= 5.5
         and current_volume_ratio is not None and 1.2 <= current_volume_ratio <= 3.5
-        and liquidity_ok and affordable and not severe_decline
+        and liquidity_preferred and affordable and not severe_decline
         and oversold_score >= 65
     )
     oversold_c = bool(
@@ -923,6 +940,13 @@ def calculate_indicators(
         "next_day_momentum": int(next_day_score),
         "oversold_bounce": int(oversold_score),
     }
+    strategy_scores_normalized = {
+        name: round(
+            min(100.0, max(0.0, raw_score / STRATEGY_SCORE_MAX[name] * 100.0)),
+            1,
+        )
+        for name, raw_score in strategy_scores.items()
+    }
     strategy_labels = {
         "trend_pullback": "趋势回调低吸",
         "bottom_reversal": "阶段性底部反转",
@@ -944,32 +968,48 @@ def calculate_indicators(
     ]
     if not qualified:
         candidate_strategy = "none"
-        strategy_name = "暂未达到两类策略观察条件"
+        strategy_group = "none"
+        strategy_name = "暂未达到策略观察条件"
         daily_tier = "N"
         reasons: list[str] = []
         missing_conditions = (
             trend_missing + bottom_missing + breakout_missing
             + momentum_missing + next_day_missing + oversold_missing
         )
+        best_score = max(strategy_scores_normalized.values(), default=0.0)
     else:
+        # Compare eligible strategies on a common 0-100 scale. Raw points are
+        # intentionally not compared because the six models have different maxima.
         best_strategy = max(
             qualified,
-            key=lambda name: (strategy_tiers[name] == "B", strategy_scores[name]),
+            key=lambda name: (
+                strategy_tiers[name] == "B",
+                strategy_scores_normalized[name],
+            ),
         )
-        best_tier = strategy_tiers[best_strategy]
-        best_score = strategy_scores[best_strategy]
+        best_score = strategy_scores_normalized[best_strategy]
         daily_tier = "B" if any(
             strategy_tiers[name] == "B" for name in strategy_tiers
         ) else "C"
         candidate_strategy = best_strategy
+        if candidate_strategy == "trend_pullback":
+            strategy_group = "trend_pullback"
+        elif candidate_strategy in (
+            "breakout_start", "momentum_continuation", "next_day_momentum"
+        ):
+            strategy_group = "momentum"
+        else:
+            strategy_group = "reversal"
         strategy_name = (
             strategy_labels[best_strategy]
             if len(qualified) == 1
             else "多策略共振：" + "、".join(strategy_labels[name] for name in qualified)
         )
         reasons, missing_conditions = strategy_reason_map[best_strategy]
-        # Keep the aggregate score comparable across the two independent models.
-        best_score = max(strategy_scores[name] for name in qualified)
+    if liquidity_ok and not liquidity_preferred:
+        missing_conditions = list(missing_conditions) + [
+            "近20日平均成交额达到观察底线，但未达到1亿元优先标准；仅适合C档观察，除非有充分例外证据。"
+        ]
 
     position_plan = calculate_position_plan(
         current_price=current_price,
@@ -1062,6 +1102,7 @@ def calculate_indicators(
         "volume_shrinking": bool(volume_shrinking),
         "support_near": bool(support_near),
         "liquidity_ok": bool(liquidity_ok),
+        "liquidity_preferred": bool(liquidity_preferred),
         "no_chase": bool(no_chase),
         "trend_pullback_score": int(trend_score),
         "bottom_reversal_score": int(bottom_score),
@@ -1086,8 +1127,15 @@ def calculate_indicators(
         "candidate_strategy": candidate_strategy,
         "strategy_name": strategy_name,
         "strategy_scores": strategy_scores,
+        "strategy_scores_normalized": strategy_scores_normalized,
+        "strategy_score_max_points": STRATEGY_SCORE_MAX,
+        "best_strategy_score_normalized": round(best_score, 1),
+        "strategy_group": strategy_group,
         "strategy_tiers": strategy_tiers,
-        "score": int(max(trend_score, bottom_score)),
+        # Comparable aggregate score follows the best eligible strategy and is
+        # normalized to 0-100; raw component scores remain available above.
+        "score": round(best_score, 1),
+        "score_raw_max": int(max(strategy_scores.values())),
         "daily_setup_tier": daily_tier,
         "watchlist_eligible": bool(daily_tier == "B"),
         "intraday_confirmation": "not_checked",
