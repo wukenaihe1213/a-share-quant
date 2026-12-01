@@ -114,6 +114,18 @@ def calculate_conditional_trade_plan(
     lot_size: int = 100,
 ) -> dict[str, Any]:
     """Build a conditional entry/stop/size plan; this is not an intraday buy signal."""
+    risk_budget_account_cap = account_capital_cny * max_loss_per_trade_pct / 100
+    investable_capital = account_capital_cny * (1 - cash_reserve_pct / 100)
+    single_position_budget = min(single_position_budget_cap_cny, investable_capital)
+    two_position_budget = single_position_budget / max_positions
+    single_risk_budget = min(
+        risk_budget_account_cap,
+        single_position_budget * max_loss_per_trade_pct / 100,
+    )
+    two_position_risk_budget = min(
+        risk_budget_account_cap,
+        two_position_budget * max_loss_per_trade_pct / 100,
+    )
     empty = {
         "conditional_plan_available": False,
         "conditional_plan_status": "no_plan",
@@ -121,9 +133,8 @@ def calculate_conditional_trade_plan(
         "conditional_entry_high": None,
         "conditional_stop_loss": None,
         "conditional_risk_pct": None,
-        "conditional_risk_budget_cny": round(
-            account_capital_cny * max_loss_per_trade_pct / 100, 2
-        ),
+        "conditional_risk_budget_cny": round(single_risk_budget, 2),
+        "conditional_risk_budget_two_positions_cny": round(two_position_risk_budget, 2),
         "suggested_shares_single_position": 0,
         "suggested_shares_two_positions": 0,
         "suggested_value_single_position_cny": 0.0,
@@ -215,17 +226,15 @@ def calculate_conditional_trade_plan(
         )
         return empty
 
-    risk_budget = account_capital_cny * max_loss_per_trade_pct / 100
     risk_per_share = entry_low - stop_loss
-    risk_lots = int(risk_budget / (risk_per_share * lot_size))
-    risk_shares = risk_lots * lot_size
-    investable = account_capital_cny * (1 - cash_reserve_pct / 100)
-    single_budget = min(single_position_budget_cap_cny, investable)
-    two_budget = single_budget / max_positions
-    single_budget_shares = int(single_budget / (entry_low * lot_size)) * lot_size
-    two_budget_shares = int(two_budget / (entry_low * lot_size)) * lot_size
-    single_shares = min(risk_shares, single_budget_shares)
-    two_shares = min(risk_shares, two_budget_shares)
+    single_risk_lots = int(single_risk_budget / (risk_per_share * lot_size))
+    two_risk_lots = int(two_position_risk_budget / (risk_per_share * lot_size))
+    single_risk_shares = single_risk_lots * lot_size
+    two_risk_shares = two_risk_lots * lot_size
+    single_budget_shares = int(single_position_budget / (entry_low * lot_size)) * lot_size
+    two_budget_shares = int(two_position_budget / (entry_low * lot_size)) * lot_size
+    single_shares = min(single_risk_shares, single_budget_shares)
+    two_shares = min(two_risk_shares, two_budget_shares)
     if single_shares < lot_size:
         empty["conditional_plan_note"] = "按单笔风险预算计算不足100股，不能建立符合纪律的仓位。"
         return empty
@@ -254,7 +263,8 @@ def calculate_conditional_trade_plan(
         "conditional_entry_high": round(entry_high, 3),
         "conditional_stop_loss": round(stop_loss, 3),
         "conditional_risk_pct": round(risk_pct, 2),
-        "conditional_risk_budget_cny": round(risk_budget, 2),
+        "conditional_risk_budget_cny": round(single_risk_budget, 2),
+        "conditional_risk_budget_two_positions_cny": round(two_position_risk_budget, 2),
         "suggested_shares_single_position": int(single_shares),
         "suggested_shares_two_positions": int(two_shares),
         "suggested_value_single_position_cny": round(single_shares * entry_low, 2),
