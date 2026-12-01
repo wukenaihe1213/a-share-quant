@@ -113,7 +113,35 @@ class IndicatorTests(unittest.TestCase):
         self.assertGreater(result["distance_20d_high_pct"], 0)
         self.assertEqual(result["breakout_start_tier"], "B")
         self.assertIn("breakout_start", result["candidate_strategies"])
+        self.assertLessEqual(result["score"], 100)
+        self.assertEqual(
+            result["score"],
+            round(max(
+                result["strategy_scores_normalized"][name]
+                for name in result["candidate_strategies"]
+            ), 1),
+        )
+        self.assertEqual(
+            result["best_strategy_score_normalized"],
+            result["strategy_scores_normalized"][result["candidate_strategy"]],
+        )
         self.assertFalse(result["buyable"])
+
+    def test_b_tier_requires_preferred_100m_average_turnover(self):
+        history = self.make_history(70)
+        history["amount"] = 60_000_000
+        high_20d = float(history["high"].tail(20).max())
+        result = calculate_indicators(
+            history=history,
+            current_price=high_20d * 1.01,
+            current_change_pct=2.0,
+            current_date=date(2026, 11, 24),
+            current_volume_ratio=1.6,
+        )
+        self.assertTrue(result["liquidity_ok"])
+        self.assertFalse(result["liquidity_preferred"])
+        self.assertNotEqual(result["breakout_start_tier"], "B")
+        self.assertTrue(any("1亿元优先标准" in x for x in result["missing_conditions"]))
 
     def test_next_day_momentum_watch_requires_volume_and_avoids_chasing(self):
         history = self.make_history(70)
