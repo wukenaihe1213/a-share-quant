@@ -287,7 +287,10 @@ class IndicatorTests(unittest.TestCase):
         self.assertTrue(plan["conditional_plan_available"])
         self.assertLess(plan["conditional_stop_loss"], plan["conditional_entry_low"])
         self.assertLessEqual(plan["suggested_shares_two_positions"], plan["suggested_shares_single_position"])
-        self.assertLessEqual(plan["estimated_loss_single_position_cny"], 500.0)
+        self.assertLessEqual(plan["estimated_loss_single_position_cny"], 350.0)
+        self.assertLessEqual(plan["estimated_loss_two_positions_cny"], 175.0)
+        self.assertLessEqual(plan["conditional_risk_budget_cny"], 350.0)
+        self.assertLessEqual(plan["conditional_risk_budget_two_positions_cny"], 175.0)
         self.assertIn("回踩MA5", plan["conditional_entry_trigger"])
 
     def test_conditional_plan_does_not_force_entry_when_support_is_far(self):
