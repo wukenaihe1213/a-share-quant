@@ -17,10 +17,11 @@ class MarketScanPoolTests(unittest.TestCase):
             {"code": "600006", "name": "ST Excluded", "price": 10, "amount": 800_000_000, "pct_60d": 20, "change_pct": 5, "volume_ratio": 3, "turnover_pct": 5},
         ])
         pool, counts = build_history_pool(spot, max_history_stocks=5)
-        self.assertEqual(len(pool), 5)
+        self.assertEqual(len(pool), 4)
         self.assertNotIn("600006", set(pool["code"]))
-        self.assertIn("300003", set(pool["code"]))
+        self.assertNotIn("300003", set(pool["code"]))
         self.assertIn("688004", set(pool["code"]))
+        self.assertEqual(counts["excluded_chinext"], 1)
         self.assertEqual(
             counts["history_pool_selection_mode"],
             "multi_strategy_bucket_union_with_board_interleave",
