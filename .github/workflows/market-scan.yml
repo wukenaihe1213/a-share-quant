@@ -18,13 +18,7 @@ on:
         required: true
         default: "1.2"
         type: string
-  # China time: 13:40 primary, 13:50 backup, 14:00 final retry (UTC).
-  # Start earlier to allow the 15-20 minute scan to publish before the 14:30 ranking.
-  # All scheduled runs share an idempotency guard; only the first successful afternoon scan does work.
-  schedule:
-    - cron: "40 5 * * 1-5"
-    - cron: "50 5 * * 1-5"
-    - cron: "0 6 * * 1-5"
+  # TEMPORARY TEST: GitHub-native schedule disabled while validating Cloudflare Worker scheduled trigger.
 
 permissions:
   contents: write
