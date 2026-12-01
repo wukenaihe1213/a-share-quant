@@ -114,18 +114,30 @@ class IndicatorTests(unittest.TestCase):
         self.assertEqual(result["breakout_start_tier"], "B")
         self.assertIn("breakout_start", result["candidate_strategies"])
         self.assertLessEqual(result["score"], 100)
-        self.assertEqual(
-            result["score"],
-            round(max(
-                result["strategy_scores_normalized"][name]
-                for name in result["candidate_strategies"]
-            ), 1),
-        )
+        self.assertEqual(result["score"], result["best_strategy_score_normalized"])
         self.assertEqual(
             result["best_strategy_score_normalized"],
             result["strategy_scores_normalized"][result["candidate_strategy"]],
         )
         self.assertFalse(result["buyable"])
+
+    def test_all_six_strategy_scores_are_normalized_to_0_100(self):
+        result = calculate_indicators(
+            history=self.make_history(70),
+            current_price=float(self.make_history(70)["close"].iloc[-1]) * 1.01,
+            current_change_pct=2.0,
+            current_date=date(2026, 11, 24),
+            current_volume_ratio=1.6,
+        )
+        self.assertEqual(
+            set(result["strategy_scores_normalized"]),
+            {
+                "trend_pullback", "bottom_reversal", "breakout_start",
+                "momentum_continuation", "next_day_momentum", "oversold_bounce",
+            },
+        )
+        self.assertTrue(all(0 <= x <= 100 for x in result["strategy_scores_normalized"].values()))
+        self.assertLessEqual(result["score"], 100)
 
     def test_b_tier_requires_preferred_100m_average_turnover(self):
         history = self.make_history(70)
