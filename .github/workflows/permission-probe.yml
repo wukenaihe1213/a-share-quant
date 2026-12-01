@@ -1,0 +1,17 @@
+name: Cloudflare token permission probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  permission-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm dispatch permission
+        run: |
+          echo "Cloudflare successfully dispatched this harmless permission test."
+          echo "event=${GITHUB_EVENT_NAME}"
+          echo "run_id=${GITHUB_RUN_ID}"
