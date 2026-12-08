@@ -1,23 +1,23 @@
 {
   "repository": "wukenaihe1213/a-share-quant",
   "workflow": "A-share full-market scan",
-  "run_id": "47879868414",
+  "run_id": "47996541831",
   "run_attempt": "1",
-  "event_name": "schedule",
-  "source_commit": "31b7cb5056b246dca54ba93e52960b693d10c0af",
-  "collected_at": "2026-12-08T01:32:10+08:00",
+  "event_name": "workflow_dispatch",
+  "source_commit": "7f31c071900bc4478aee4c28cb474aedd06ca7a8",
+  "collected_at": "2026-12-08T13:44:20+08:00",
   "scan_status": "ok",
-  "candidate_count": 298,
-  "history_success": 298,
+  "candidate_count": 295,
+  "history_success": 295,
   "history_requested": 300,
   "news_status": "ok",
   "news_coverage": {
     "global_providers_configured": 6,
     "global_providers_successful": 4,
-    "global_recent_news_count": 142,
+    "global_recent_news_count": 148,
     "candidate_symbols_requested": 20,
-    "candidate_symbols_with_recent_news": 16,
-    "candidate_symbols_total": 298,
-    "candidate_news_items": 205
+    "candidate_symbols_with_recent_news": 13,
+    "candidate_symbols_total": 295,
+    "candidate_news_items": 231
   }
 }
