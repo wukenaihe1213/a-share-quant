@@ -113,7 +113,47 @@ class IndicatorTests(unittest.TestCase):
         self.assertGreater(result["distance_20d_high_pct"], 0)
         self.assertEqual(result["breakout_start_tier"], "B")
         self.assertIn("breakout_start", result["candidate_strategies"])
+        self.assertLessEqual(result["score"], 100)
+        self.assertEqual(result["score"], result["best_strategy_score_normalized"])
+        self.assertEqual(
+            result["best_strategy_score_normalized"],
+            result["strategy_scores_normalized"][result["candidate_strategy"]],
+        )
         self.assertFalse(result["buyable"])
+
+    def test_all_six_strategy_scores_are_normalized_to_0_100(self):
+        result = calculate_indicators(
+            history=self.make_history(70),
+            current_price=float(self.make_history(70)["close"].iloc[-1]) * 1.01,
+            current_change_pct=2.0,
+            current_date=date(2026, 11, 24),
+            current_volume_ratio=1.6,
+        )
+        self.assertEqual(
+            set(result["strategy_scores_normalized"]),
+            {
+                "trend_pullback", "bottom_reversal", "breakout_start",
+                "momentum_continuation", "next_day_momentum", "oversold_bounce",
+            },
+        )
+        self.assertTrue(all(0 <= x <= 100 for x in result["strategy_scores_normalized"].values()))
+        self.assertLessEqual(result["score"], 100)
+
+    def test_b_tier_requires_preferred_100m_average_turnover(self):
+        history = self.make_history(70)
+        history["amount"] = 60_000_000
+        high_20d = float(history["high"].tail(20).max())
+        result = calculate_indicators(
+            history=history,
+            current_price=high_20d * 1.01,
+            current_change_pct=2.0,
+            current_date=date(2026, 11, 24),
+            current_volume_ratio=1.6,
+        )
+        self.assertTrue(result["liquidity_ok"])
+        self.assertFalse(result["liquidity_preferred"])
+        self.assertNotEqual(result["breakout_start_tier"], "B")
+        self.assertTrue(any("1亿元优先标准" in x for x in result["missing_conditions"]))
 
     def test_next_day_momentum_watch_requires_volume_and_avoids_chasing(self):
         history = self.make_history(70)
@@ -247,7 +287,10 @@ class IndicatorTests(unittest.TestCase):
         self.assertTrue(plan["conditional_plan_available"])
         self.assertLess(plan["conditional_stop_loss"], plan["conditional_entry_low"])
         self.assertLessEqual(plan["suggested_shares_two_positions"], plan["suggested_shares_single_position"])
-        self.assertLessEqual(plan["estimated_loss_single_position_cny"], 500.0)
+        self.assertLessEqual(plan["estimated_loss_single_position_cny"], 350.0)
+        self.assertLessEqual(plan["estimated_loss_two_positions_cny"], 175.0)
+        self.assertLessEqual(plan["conditional_risk_budget_cny"], 350.0)
+        self.assertLessEqual(plan["conditional_risk_budget_two_positions_cny"], 175.0)
         self.assertIn("回踩MA5", plan["conditional_entry_trigger"])
 
     def test_conditional_plan_does_not_force_entry_when_support_is_far(self):
