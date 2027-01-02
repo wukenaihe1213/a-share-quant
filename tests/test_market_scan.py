@@ -2,7 +2,7 @@ import unittest
 
 import pandas as pd
 
-from src.market_scan import build_history_pool, merge_tencent_quote_fields
+from src.market_scan import build_history_pool, candidate_execution_rank, merge_tencent_quote_fields
 
 
 class MarketScanPoolTests(unittest.TestCase):
@@ -17,15 +17,39 @@ class MarketScanPoolTests(unittest.TestCase):
             {"code": "600006", "name": "ST Excluded", "price": 10, "amount": 800_000_000, "pct_60d": 20, "change_pct": 5, "volume_ratio": 3, "turnover_pct": 5},
         ])
         pool, counts = build_history_pool(spot, max_history_stocks=5)
-        self.assertEqual(len(pool), 5)
+        self.assertEqual(len(pool), 4)
         self.assertNotIn("600006", set(pool["code"]))
-        self.assertIn("300003", set(pool["code"]))
+        self.assertNotIn("300003", set(pool["code"]))
         self.assertIn("688004", set(pool["code"]))
+        self.assertEqual(counts["excluded_chinext"], 1)
         self.assertEqual(
             counts["history_pool_selection_mode"],
             "multi_strategy_bucket_union_with_board_interleave",
         )
         self.assertGreaterEqual(len(counts["history_pool_bucket_selected_counts"]), 4)
+
+    def test_execution_rank_prioritizes_entry_zone_and_keeps_c_tier_watch_only(self):
+        in_zone = {
+            "conditional_plan_available": True,
+            "conditional_plan_status": "await_intraday_confirmation",
+        }
+        wait_pullback = {
+            "conditional_plan_available": True,
+            "conditional_plan_status": "wait_for_pullback",
+        }
+        no_chase = {
+            "conditional_plan_available": True,
+            "conditional_plan_status": "wait_for_pullback_no_chase",
+        }
+        c_watch = {
+            "conditional_plan_available": True,
+            "conditional_plan_status": "C_watch_only_await_intraday_confirmation",
+        }
+        no_plan = {"conditional_plan_available": False}
+        self.assertGreater(candidate_execution_rank(in_zone), candidate_execution_rank(wait_pullback))
+        self.assertGreater(candidate_execution_rank(wait_pullback), candidate_execution_rank(no_chase))
+        self.assertEqual(candidate_execution_rank(c_watch), 0)
+        self.assertEqual(candidate_execution_rank(no_plan), 0)
 
     def test_tencent_supplement_fills_only_missing_metrics_and_preserves_primary_price(self):
         spot = pd.DataFrame([

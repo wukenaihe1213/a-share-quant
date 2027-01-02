@@ -557,7 +557,9 @@ def build_history_pool(
 
     excluded_st = pool["name"].str.contains(r"ST|退", case=False, regex=True)
     excluded_price = pool["price"].isna() | (pool["price"] <= 0)
-    eligible = pool.loc[~(excluded_st | excluded_price)].copy()
+    normalized_codes = pool["code"].astype(str).str.replace(".0", "", regex=False).str.zfill(6)
+    excluded_chinext = normalized_codes.str.startswith(("300", "301"))
+    eligible = pool.loc[~(excluded_st | excluded_price | excluded_chinext)].copy()
 
     spot_60d_available = int(eligible["pct_60d"].notna().sum())
     positive_60d = eligible.loc[
@@ -659,6 +661,7 @@ def build_history_pool(
         "spot_rows": int(len(spot)),
         "excluded_st_or_delisting": int(excluded_st.sum()),
         "excluded_invalid_price": int(excluded_price.sum()),
+        "excluded_chinext": int(excluded_chinext.sum()),
         "eligible_for_history_scan": int(len(eligible)),
         "spot_60d_available_count": spot_60d_available,
         "positive_60d_in_spot": int(len(positive_60d)) if spot_60d_available else None,
@@ -668,6 +671,22 @@ def build_history_pool(
         "history_pool_liquidity_fill_count": int(fill_count),
     }
     return primary, counts
+
+
+def candidate_execution_rank(item: dict[str, Any]) -> int:
+    """Rank a plan by proximity to a usable entry state, not by score alone."""
+    if not item.get("conditional_plan_available", False):
+        return 0
+    status = str(item.get("conditional_plan_status") or "")
+    # C-tier is observation-only, even if a scenario entry/stop can be calculated.
+    if status.startswith("C_watch_only_"):
+        return 0
+    return {
+        "await_intraday_confirmation": 3,
+        "wait_for_trigger": 2,
+        "wait_for_pullback": 2,
+        "wait_for_pullback_no_chase": 1,
+    }.get(status, 0)
 
 
 def scan(
@@ -860,23 +879,15 @@ def scan(
     tier_rank = {"B": 2, "C": 1, "N": 0}
     candidates.sort(
         key=lambda item: (
-            # Prefer a candidate with a calculated conditional entry/stop/size plan.
-            # This is not a confirmed intraday buy signal; it makes the report more actionable.
-            bool(item.get("conditional_plan_available", False)),
+            # Entry-state priority first: inside the conditional zone and awaiting
+            # intraday confirmation > waiting for a trigger/pullback > no-chase/watch.
+            candidate_execution_rank(item),
             tier_rank.get(item.get("daily_setup_tier"), 0),
             item.get("suggested_shares_two_positions", 0) >= 100,
             item.get("affordable", False),
-            item.get("atr_suitable", False),
+            item.get("liquidity_preferred", False),
             item.get("score", 0),
-            max(
-                item.get("trend_pullback_score", 0),
-                item.get("bottom_reversal_score", 0),
-                item.get("breakout_start_score", 0),
-                item.get("momentum_continuation_score", 0),
-                item.get("next_day_momentum_score", 0),
-                item.get("oversold_bounce_score", 0),
-            ),
-            item.get("liquidity_ok", False),
+            item.get("atr_suitable", False),
             item.get("average_amount_20d_cny") or 0,
         ),
         reverse=True,
